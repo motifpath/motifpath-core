@@ -63,7 +63,7 @@ var practiceItemKeyPattern = regexp.MustCompile(`^(` +
 	`|chart_progression:` + progressionKeyPattern +
 	`|heard_chord:` + numeralPattern +
 	`|heard_progression:` + progressionKeyPattern +
-	`|heard_chord_quality:(major|minor|dominant7|diminished|augmented)` +
+	`|heard_chord_quality:(major|minor|dominant7|minor7|major7|diminished|augmented)` +
 	`|chord_voicing:` + uuidPattern +
 	`|root_fifth:` + uuidPattern + `:` + chordPattern +
 	`|root_change:` + uuidPattern + `:` + chordPattern + `:` + chordPattern +

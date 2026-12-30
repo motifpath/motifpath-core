@@ -407,8 +407,9 @@ func TestEntNodeItemSource_HearItems(t *testing.T) {
 			require.NoError(t, err)
 			items := heard(got, domain.PracticeItemKindHeardChordQuality)
 
-			assert.Len(t, items, 5, instrumentID)
+			assert.Len(t, items, 7, instrumentID)
 			assert.Equal(t, []string{catalogID("knowledge-node/hear-chord-quality")}, items["heard_chord_quality:diminished"], instrumentID)
+			assert.Equal(t, []string{catalogID("knowledge-node/hear-chord-quality")}, items["heard_chord_quality:minor7"], instrumentID)
 		}
 	})
 

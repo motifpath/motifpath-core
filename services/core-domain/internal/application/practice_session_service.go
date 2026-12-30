@@ -306,6 +306,7 @@ func (s *PracticeSessionService) ComposePlan(ctx context.Context, caller domain.
 		return domain.PracticeSessionPlan{}, err
 	}
 	c := newComposer(s.now(), minutes, s.shuffle, templates)
+	c.knowledge = knowledgeByInstrument(instrumentIDs, maps)
 	c.choose = s.choose
 	if c.newTurn, err = s.newCellTurn(ctx, caller.ID, instrumentID != nil); err != nil {
 		return domain.PracticeSessionPlan{}, err
@@ -893,10 +894,13 @@ var reasonOrder = []domain.PracticePickReason{
 // composer builds a session's items within its time budget, offering each
 // item at most once.
 type composer struct {
-	now     time.Time
-	budget  int
-	used    int
-	shuffle func(n int, swap func(i, j int))
+	now time.Time
+	// knowledge is the student's knowledge map on each instrument of the
+	// session, which tells a drill what the student has reached.
+	knowledge map[string]KnowledgeMap
+	budget    int
+	used      int
+	shuffle   func(n int, swap func(i, j int))
 	// choose picks among a drill item's equally fitting choices.
 	choose func(n int) int
 	picked map[string]bool
@@ -975,6 +979,7 @@ func newComposer(now time.Time, minutes int, shuffle func(n int, swap func(i, j 
 		windows: map[drillWindowKey]domain.FretWindow{}, templates: templates,
 		subjectOf: candidateNode, newRungs: map[string][]domain.PracticeRung{}, confusable: map[string][]string{},
 		comebacks: map[string]domain.PracticeSessionItem{}, everyInstance: map[string]bool{},
+		knowledge: map[string]KnowledgeMap{},
 	}
 }
 
@@ -1512,7 +1517,11 @@ func (c *composer) item(cand practiceCandidate, reason domain.PracticePickReason
 		c.confusable[item.ItemKey] = confusable.ConfusableWith()
 	}
 	if cand.drill != nil {
-		planning := domain.DrillPlanning{Pick: c.choose, Level: level, Reading: c.reading, Voicing: c.voicing, BassInstrumentID: c.bassInstrumentID, State: cand.state}
+		knowledge := c.knowledge[cand.instrumentID]
+		planning := domain.DrillPlanning{
+			Pick: c.choose, Level: level, Reading: c.reading, Voicing: c.voicing, BassInstrumentID: c.bassInstrumentID, State: cand.state,
+			Reached: func(keys []string, level domain.KnowledgeLevel) bool { return itemsReached(knowledge, keys, level) },
+		}
 		// take already passed over a cell whose way doesn't fit its window.
 		way, _ := c.wayOf(cand)
 		if cell := cand.cell(); cell != nil {
@@ -1640,16 +1649,34 @@ func sameString(cell, last *domain.PlannedFretboardCell) bool {
 	return cell != nil && cell.LayoutInstrumentID == last.LayoutInstrumentID && cell.String == last.String
 }
 
+// knowledgeByInstrument keys maps, one per instrument of instrumentIDs in
+// the same order, by instrument.
+func knowledgeByInstrument(instrumentIDs []string, maps []KnowledgeMap) map[string]KnowledgeMap {
+	byInstrument := make(map[string]KnowledgeMap, len(instrumentIDs))
+	for i, id := range instrumentIDs {
+		byInstrument[id] = maps[i]
+	}
+	return byInstrument
+}
+
+// itemsReached reports whether the student is at level or above on every one
+// of keys.
+func itemsReached(knowledge KnowledgeMap, keys []string, level domain.KnowledgeLevel) bool {
+	for _, key := range keys {
+		state, found := knowledge.States[key]
+		if !found || state.Level.Rank() < level.Rank() {
+			return false
+		}
+	}
+	return true
+}
+
 // readyFor reports whether the student may meet item: true unless it waits on
 // a node, or on items, the student hasn't reached the level of yet.
 func readyFor(knowledge KnowledgeMap, item domain.DrillItem) bool {
 	if waiting, ok := item.(domain.ItemWaitingItem); ok {
-		keys, level := waiting.WaitsOnItems()
-		for _, key := range keys {
-			state, found := knowledge.States[key]
-			if !found || state.Level.Rank() < level.Rank() {
-				return false
-			}
+		if keys, level := waiting.WaitsOnItems(); !itemsReached(knowledge, keys, level) {
+			return false
 		}
 	}
 	waiting, ok := item.(domain.WaitingItem)

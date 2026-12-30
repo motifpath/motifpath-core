@@ -200,20 +200,39 @@ func barNames(p Progression) LocalizedText {
 }
 
 // HeardChordQualities are the qualities a heard chord quality asks, in the
-// order its options show them. The first heardQualityOptions of them are asked
-// first, among themselves until the student is fluent on the item; the others
-// wait until the student is fluent on those, and are always asked among all.
-var HeardChordQualities = []string{"major", "minor", "dominant7", "diminished", "augmented"}
+// order its options show them. The first heardQualityBase of them are asked
+// first, among themselves until the student is fluent on all of them; the
+// others wait until then.
+var HeardChordQualities = []string{"major", "minor", "dominant7", "minor7", "major7", "diminished", "augmented"}
 
-const heardQualityOptions = 3
+// heardQualityBase is how many qualities are asked first, and
+// heardQualityOptions how many are offered once the others are asked.
+const (
+	heardQualityBase    = 3
+	heardQualityOptions = 4
+)
 
 // heardQualityChord is the chord quality each heard quality sounds.
 var heardQualityChord = map[string]ChordQuality{
 	"major":      ChordQualityMajor,
 	"minor":      ChordQualityMinor,
 	"dominant7":  ChordQualityDominant7,
+	"minor7":     ChordQualityMinor7,
+	"major7":     ChordQualityMajor7,
 	"diminished": ChordQualityDiminished,
 	"augmented":  ChordQualityAugmented,
+}
+
+// heardQualityLookAlike is the quality each one is most easily heard as,
+// always among its options once four are offered.
+var heardQualityLookAlike = map[string]string{
+	"major":      "major7",
+	"minor":      "minor7",
+	"dominant7":  "minor7",
+	"minor7":     "dominant7",
+	"major7":     "major",
+	"diminished": "minor",
+	"augmented":  "major",
 }
 
 // HeardChordQualityItem is a chord's quality heard alone, on a root picked
@@ -240,33 +259,48 @@ func (HeardChordQualityItem) Seconds() int { return HearItemSeconds }
 // SuitsSession holds in the head only.
 func (HeardChordQualityItem) SuitsSession(inHand bool) bool { return !inHand }
 
-// WaitsOnItems holds a quality past the first heardQualityOptions back until
-// the student is fluent on each of those: before then, it could only be asked
-// among options that leave it out.
+// WaitsOnItems holds a quality past the first heardQualityBase back until
+// the student is fluent on each of those.
 func (i HeardChordQualityItem) WaitsOnItems() ([]string, KnowledgeLevel) {
-	if slices.Index(HeardChordQualities, i.Quality) < heardQualityOptions {
+	if slices.Index(HeardChordQualities, i.Quality) < heardQualityBase {
 		return nil, ""
 	}
-	keys := make([]string, heardQualityOptions)
-	for n, quality := range HeardChordQualities[:heardQualityOptions] {
+	return heardQualityBaseKeys(), KnowledgeLevelFluent
+}
+
+// heardQualityBaseKeys are the item keys of the first heardQualityBase
+// qualities.
+func heardQualityBaseKeys() []string {
+	keys := make([]string, heardQualityBase)
+	for n, quality := range HeardChordQualities[:heardQualityBase] {
 		keys[n] = HeardChordQualityItem{Quality: quality}.ItemKey()
 	}
-	return keys, KnowledgeLevelFluent
+	return keys
 }
 
 // Plan picks the root and plays the chord alone for one bar, nothing setting
-// a key. It offers every quality, always in the same order so where the answer
-// sits says nothing; one of the first heardQualityOptions qualities is offered
-// among those only until the student is fluent on it.
+// a key. Until the student is fluent on the first heardQualityBase qualities
+// it offers those; from then on heardQualityOptions: the item's own, its
+// closest look-alike and others picked at random. They are always in the
+// order of HeardChordQualities, so where the answer sits says nothing.
 func (i HeardChordQualityItem) Plan(way string, planning DrillPlanning) PlannedDrill {
 	root := MusicKeys[planning.Pick(len(MusicKeys))]
 	q := &PlannedGeneratedChoice{AskedWay: way, Answer: i.Quality, itemKind: PracticeItemKindHeardChordQuality}
 	q.play([]PlaybackBar{{Chord: root + heardQualityChord[i.Quality].CanonicalSuffix()}}, planning)
-	qualities := HeardChordQualities
-	if !fluent(planning.Level) && slices.Index(qualities, i.Quality) < heardQualityOptions {
-		qualities = qualities[:heardQualityOptions]
+	unlocked := slices.Index(HeardChordQualities, i.Quality) >= heardQualityBase ||
+		planning.Reached != nil && planning.Reached(heardQualityBaseKeys(), KnowledgeLevelFluent)
+	if !unlocked {
+		q.Options = valueOptions(HeardChordQualities[:heardQualityBase])
+		return q
 	}
-	q.Options = valueOptions(qualities)
+	offered := []string{i.Quality, heardQualityLookAlike[i.Quality]}
+	others := slices.DeleteFunc(slices.Clone(HeardChordQualities), func(quality string) bool { return slices.Contains(offered, quality) })
+	for len(offered) < heardQualityOptions {
+		n := planning.Pick(len(others))
+		offered = append(offered, others[n])
+		others = slices.Delete(others, n, n+1)
+	}
+	q.Options = valueOptions(slices.DeleteFunc(slices.Clone(HeardChordQualities), func(quality string) bool { return !slices.Contains(offered, quality) }))
 	return q
 }
 

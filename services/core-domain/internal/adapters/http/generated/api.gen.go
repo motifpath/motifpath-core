@@ -7638,7 +7638,8 @@ type FretboardMapCell struct {
 	// - heard_progression:<progression key> — a drill progression of 2 to 4 bars recognised by
 	//   ear. The key is picked each time.
 	// - heard_chord_quality:<quality> — a chord's quality recognised by ear, one chord heard
-	//   alone: major, minor, dominant7, diminished or augmented. The root is picked each time.
+	//   alone: major, minor, dominant7, minor7, major7, diminished or augmented. The root is
+	//   picked each time.
 	// - chord_voicing:<diagram id> — playing one chord voicing cleanly, untimed.
 	// - root_fifth:<layout instrument id>:<chord> — playing a chord's root and fifth on a bass
 	//   layout, cleanly, a half note each at a tempo.
@@ -7757,8 +7758,10 @@ type GeneratedChoiceQuestion struct {
 	// those are too few, progressions the server makes up by changing one of its bars. A
 	// made-up one is offered as the progression it would be if an admin created it: its key,
 	// its name (its numerals joined by –) and its chart. A heard chord quality offers major,
-	// minor and dominant7 until the student is fluent on the item, then diminished and
-	// augmented too, in that order rather than shuffled.
+	// minor and dominant7 until the student is fluent on all three; minor7, major7,
+	// diminished and augmented are not asked before then. From then on it offers four: the
+	// item's own, its closest look-alike and two others at random, in the order major, minor,
+	// dominant7, minor7, major7, diminished, augmented rather than shuffled.
 	Options []struct {
 		// Chart For numbers_to_chart, the option's chart, one chord symbol per bar, drawn as
 		// drawn_as says. Empty for every other way.
@@ -7774,8 +7777,8 @@ type GeneratedChoiceQuestion struct {
 
 		// Value The option as the response sends it back: a chord symbol, a numeral, a function, a
 		// progression key, a chart (its chord symbols one per bar, separated by single
-		// spaces), or a chord quality (major, minor, dominant7, diminished, augmented), by
-		// way.
+		// spaces), or a chord quality (major, minor, dominant7, minor7, major7, diminished,
+		// augmented), by way.
 		Value string `json:"value"`
 	} `json:"options"`
 
@@ -9322,7 +9325,8 @@ type PracticeInstrumentCard struct {
 //     ear. The key is picked each time.
 //
 //   - heard_chord_quality:<quality> — a chord's quality recognised by ear, one chord heard
-//     alone: major, minor, dominant7, diminished or augmented. The root is picked each time.
+//     alone: major, minor, dominant7, minor7, major7, diminished or augmented. The root is
+//     picked each time.
 //
 //   - chord_voicing:<diagram id> — playing one chord voicing cleanly, untimed.
 //
@@ -9704,7 +9708,8 @@ type PracticeSessionItem struct {
 	// - heard_progression:<progression key> — a drill progression of 2 to 4 bars recognised by
 	//   ear. The key is picked each time.
 	// - heard_chord_quality:<quality> — a chord's quality recognised by ear, one chord heard
-	//   alone: major, minor, dominant7, diminished or augmented. The root is picked each time.
+	//   alone: major, minor, dominant7, minor7, major7, diminished or augmented. The root is
+	//   picked each time.
 	// - chord_voicing:<diagram id> — playing one chord voicing cleanly, untimed.
 	// - root_fifth:<layout instrument id>:<chord> — playing a chord's root and fifth on a bass
 	//   layout, cleanly, a half note each at a tempo.

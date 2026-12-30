@@ -187,23 +187,68 @@ func TestHeardChordQualityItem_AsADrillItem(t *testing.T) {
 		require.NoError(t, domain.CheckChallenge(s))
 	})
 
-	t.Run("offers five qualities once the student is fluent on it", func(t *testing.T) {
+	t.Run("keeps three qualities until the student is fluent on the first three", func(t *testing.T) {
 		for _, level := range []domain.KnowledgeLevel{domain.KnowledgeLevelFluent, domain.KnowledgeLevelRetained} {
-			q, _ := plannedChoice(t, minor, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Level: level})
-			assert.Equal(t, []string{"major", "minor", "dominant7", "diminished", "augmented"}, optionValues(q), string(level))
+			q, _ := plannedChoice(t, minor, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Level: level, Reached: reachedNone})
+			assert.Equal(t, []string{"major", "minor", "dominant7"}, optionValues(q), string(level))
+		}
+		q, _ := plannedChoice(t, minor, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Level: domain.KnowledgeLevelFluent})
+		assert.Equal(t, []string{"major", "minor", "dominant7"}, optionValues(q), "nothing reached when the planning can't tell")
+	})
+
+	t.Run("asks whether the first three are fluent", func(t *testing.T) {
+		var asked []string
+		var at domain.KnowledgeLevel
+		reached := func(keys []string, level domain.KnowledgeLevel) bool { asked, at = keys, level; return false }
+		plannedChoice(t, minor, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Reached: reached})
+		assert.Equal(t, []string{"heard_chord_quality:major", "heard_chord_quality:minor", "heard_chord_quality:dominant7"}, asked)
+		assert.Equal(t, domain.KnowledgeLevelFluent, at)
+	})
+
+	t.Run("offers four qualities once the first three are fluent: its own, its closest look-alike and two others", func(t *testing.T) {
+		lookAlike := map[string]string{
+			"major": "major7", "minor": "minor7", "dominant7": "minor7", "minor7": "dominant7",
+			"major7": "major", "diminished": "minor", "augmented": "major",
+		}
+		for quality, alike := range lookAlike {
+			for range 20 {
+				q, _ := plannedChoice(t, domain.HeardChordQualityItem{Quality: quality}, "chord_quality_by_ear", domain.DrillPlanning{Pick: rand.IntN, Voicing: boxOf, Reached: reachedAll})
+				values := optionValues(q)
+				require.Len(t, values, 4, quality)
+				assert.Contains(t, values, quality)
+				assert.Contains(t, values, alike, quality)
+				assert.True(t, slices.IsSortedFunc(values, func(a, b string) int {
+					return slices.Index(domain.HeardChordQualities, a) - slices.Index(domain.HeardChordQualities, b)
+				}), "in the fixed order: %v", values)
+				assert.Equal(t, quality, q.Answer)
+			}
 		}
 	})
 
-	t.Run("offers a diminished or augmented chord among all five qualities, from its first time", func(t *testing.T) {
-		for _, quality := range []string{"diminished", "augmented"} {
+	t.Run("picks the other two at random", func(t *testing.T) {
+		q, _ := plannedChoice(t, domain.HeardChordQualityItem{Quality: "minor7"}, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0, 0, 0), Voicing: boxOf, Reached: reachedAll})
+		assert.Equal(t, []string{"major", "minor", "dominant7", "minor7"}, optionValues(q))
+		q, _ = plannedChoice(t, domain.HeardChordQualityItem{Quality: "minor7"}, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0, 4, 3), Voicing: boxOf, Reached: reachedAll})
+		assert.Equal(t, []string{"dominant7", "minor7", "diminished", "augmented"}, optionValues(q))
+		sets := map[string]bool{}
+		for range 30 {
+			q, _ := plannedChoice(t, domain.HeardChordQualityItem{Quality: "minor7"}, "chord_quality_by_ear", domain.DrillPlanning{Pick: rand.IntN, Voicing: boxOf, Reached: reachedAll})
+			sets[strings.Join(optionValues(q), ",")] = true
+		}
+		assert.Greater(t, len(sets), 1)
+	})
+
+	t.Run("offers a held-back quality among four from its first time", func(t *testing.T) {
+		for _, quality := range []string{"minor7", "major7", "diminished", "augmented"} {
 			q, _ := plannedChoice(t, domain.HeardChordQualityItem{Quality: quality}, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Level: domain.KnowledgeLevelNew})
-			assert.Equal(t, []string{"major", "minor", "dominant7", "diminished", "augmented"}, optionValues(q), quality)
+			assert.Len(t, optionValues(q), 4, quality)
+			assert.Contains(t, optionValues(q), quality)
 		}
 	})
 
-	t.Run("a diminished or augmented chord waits until the student is fluent on the first three", func(t *testing.T) {
+	t.Run("a held-back quality waits until the student is fluent on the first three", func(t *testing.T) {
 		first := []string{"heard_chord_quality:major", "heard_chord_quality:minor", "heard_chord_quality:dominant7"}
-		for _, quality := range []string{"diminished", "augmented"} {
+		for _, quality := range []string{"minor7", "major7", "diminished", "augmented"} {
 			keys, level := domain.HeardChordQualityItem{Quality: quality}.WaitsOnItems()
 			assert.Equal(t, first, keys, quality)
 			assert.Equal(t, domain.KnowledgeLevelFluent, level, quality)
@@ -215,7 +260,7 @@ func TestHeardChordQualityItem_AsADrillItem(t *testing.T) {
 	})
 
 	t.Run("sounds each quality's chord", func(t *testing.T) {
-		for quality, chord := range map[string]string{"major": "C", "minor": "Cm", "dominant7": "C7", "diminished": "Cdim", "augmented": "Caug"} {
+		for quality, chord := range map[string]string{"major": "C", "minor": "Cm", "dominant7": "C7", "minor7": "Cm7", "major7": "Cmaj7", "diminished": "Cdim", "augmented": "Caug"} {
 			q, _ := plannedChoice(t, domain.HeardChordQualityItem{Quality: quality}, "chord_quality_by_ear", domain.DrillPlanning{Pick: picks(0), Voicing: boxOf, Level: domain.KnowledgeLevelFluent})
 			assert.Equal(t, []string{chord}, playbackChords(q.Playback), quality)
 		}
@@ -231,8 +276,13 @@ func TestHeardChordQualityItem_AsADrillItem(t *testing.T) {
 	})
 }
 
+// reachedAll and reachedNone stand for a student fluent on every item, and
+// on none.
+func reachedAll([]string, domain.KnowledgeLevel) bool  { return true }
+func reachedNone([]string, domain.KnowledgeLevel) bool { return false }
+
 func TestParseHeardChordQualityItemKey(t *testing.T) {
-	for _, quality := range []string{"major", "minor", "dominant7", "diminished", "augmented"} {
+	for _, quality := range []string{"major", "minor", "dominant7", "minor7", "major7", "diminished", "augmented"} {
 		item, ok := domain.ParseHeardChordQualityItemKey("heard_chord_quality:" + quality)
 		assert.True(t, ok, quality)
 		assert.Equal(t, quality, item.Quality)
@@ -241,7 +291,7 @@ func TestParseHeardChordQualityItemKey(t *testing.T) {
 		_, ok := domain.ParseHeardChordQualityItemKey(key)
 		assert.False(t, ok, key)
 	}
-	assert.Equal(t, []string{"major", "minor", "dominant7", "diminished", "augmented"}, domain.HeardChordQualities)
+	assert.Equal(t, []string{"major", "minor", "dominant7", "minor7", "major7", "diminished", "augmented"}, domain.HeardChordQualities)
 }
 
 // Every heard item, asked every way, at every level and in every reading,

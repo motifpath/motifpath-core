@@ -78,8 +78,11 @@ func TestPracticeSessionService_ComposePlanHearDrills(t *testing.T) {
 		}
 	})
 
-	t.Run("a diminished or augmented chord is asked only once the student is fluent on major, minor and dominant 7", func(t *testing.T) {
-		harder := []string{domain.HeardChordQualityItem{Quality: "diminished"}.ItemKey(), domain.HeardChordQualityItem{Quality: "augmented"}.ItemKey()}
+	t.Run("a minor 7, major 7, diminished or augmented chord is asked only once the student is fluent on major, minor and dominant 7", func(t *testing.T) {
+		var harder []string
+		for _, quality := range []string{"minor7", "major7", "diminished", "augmented"} {
+			harder = append(harder, domain.HeardChordQualityItem{Quality: quality}.ItemKey())
+		}
 		first := []string{
 			domain.HeardChordQualityItem{Quality: "major"}.ItemKey(),
 			domain.HeardChordQualityItem{Quality: "minor"}.ItemKey(),
@@ -109,6 +112,32 @@ func TestPracticeSessionService_ComposePlanHearDrills(t *testing.T) {
 			seen = append(seen, asked(f.composeInTheHead(t, 30))...)
 		}
 		assert.NotEmpty(t, seen, "fluent on all three")
+	})
+
+	t.Run("a heard chord quality offers three qualities until the student is fluent on the first three, then four", func(t *testing.T) {
+		first := []string{
+			domain.HeardChordQualityItem{Quality: "major"}.ItemKey(),
+			domain.HeardChordQualityItem{Quality: "minor"}.ItemKey(),
+			domain.HeardChordQualityItem{Quality: "dominant7"}.ItemKey(),
+		}
+		optionCounts := func(f *practiceFixture) map[int]bool {
+			counts := map[int]bool{}
+			for range 5 {
+				for _, item := range itemsOfKind(f.composeInTheHead(t, 30), domain.PracticeItemKindHeardChordQuality) {
+					counts[len(item.GeneratedChoice.Options)] = true
+				}
+			}
+			return counts
+		}
+
+		f := hearFixture(t, practiceGuitar)
+		f.known(5, first[:2]...)
+		f.weak(first[2])
+		assert.Equal(t, map[int]bool{3: true}, optionCounts(f), "one of the first three is below fluent")
+
+		f = hearFixture(t, practiceGuitar)
+		f.known(5, first...)
+		assert.Equal(t, map[int]bool{4: true}, optionCounts(f), "fluent on all three")
 	})
 
 	t.Run("a session with the instrument in hand never asks a heard chord quality", func(t *testing.T) {

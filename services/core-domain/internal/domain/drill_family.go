@@ -93,6 +93,10 @@ type DrillPlanning struct {
 	// State is the student's state on the item, which a chord change's tempo
 	// ladder starts from; nil for an item never practised.
 	State *PracticeItemState
+	// Reached reports whether the student has reached level on every one of
+	// itemKeys, as ItemWaitingItem asks; nil when the planning can't tell,
+	// which counts as not reached.
+	Reached func(itemKeys []string, level KnowledgeLevel) bool
 }
 
 // PlannedDrill is a drill item as a session asks it.

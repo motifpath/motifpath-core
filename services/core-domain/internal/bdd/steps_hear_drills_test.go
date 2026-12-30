@@ -22,13 +22,18 @@ type hearWorld struct {
 	item  domain.DrillItem
 	level domain.KnowledgeLevel
 	key   string
-	// roots are the chords a heard chord quality played over many plans.
-	roots map[string]bool
+	// roots are the chords a heard chord quality played over many plans,
+	// and optionSets the options it offered, each set joined by commas.
+	roots      map[string]bool
+	optionSets map[string]bool
+	// levels is the student's level on each heard item a step named, by
+	// item key, which a plan reads to tell what the student has reached.
+	levels map[string]domain.KnowledgeLevel
 }
 
 func (w *world) hear() *hearWorld {
 	if w.hearDrills == nil {
-		w.hearDrills = &hearWorld{}
+		w.hearDrills = &hearWorld{levels: map[string]domain.KnowledgeLevel{}}
 	}
 	return w.hearDrills
 }
@@ -80,6 +85,15 @@ func registerHearDrillSteps(sc *godog.ScenarioContext, w *world) {
 	sc.Step(`^"([^"]+)" is (learning|fluent) the heard chord quality "([^"]+)"$`, w.levelOnHeardChordQuality)
 	sc.Step(`^"([^"]+)" is (learning|fluent) on the heard chord quality "([^"]+)"$`, w.levelOnHeardChordQuality)
 	sc.Step(`^its playback has one bar, an? (\w+) triad, with no numeral$`, w.playbackIsOneTriad)
+	sc.Step(`^its playback has one bar, an? (\w+) seventh, with no numeral$`, w.playbackIsOneSeventh)
+	sc.Step(`^"([^"]+)" is fluent on the heard chord qualities "([^"]+)", "([^"]+)" and "([^"]+)"$`, w.fluentOnThreeHeardChordQualities)
+	sc.Step(`^the heard chord quality "([^"]+)" is planned for "([^"]+)"$`, w.heardChordQualityPlannedFor)
+	sc.Step(`^the heard chord quality "([^"]+)" is planned (\d+) times for "([^"]+)"$`, w.heardChordQualityPlannedTimesFor)
+	sc.Step(`^it offers four qualities, "([^"]+)" among them$`, w.offersFourQualitiesWithOne)
+	sc.Step(`^it offers four qualities, "([^"]+)" and "([^"]+)" among them$`, w.offersFourQualitiesWithTwo)
+	sc.Step(`^its options keep the order major, minor, dominant7, minor7, major7, diminished, augmented$`, w.optionsInQualityOrder)
+	sc.Step(`^its four options are not the same every time$`, w.fourOptionsVary)
+	sc.Step(`^no session plans the heard chord quality "([^"]+)"$`, w.noSessionPlansHeardChordQuality)
 	sc.Step(`^it is asked in no key$`, w.askedInNoKey)
 	sc.Step(`^it offers ((?:\w+, )*\w+) and (\w+), in that order$`, w.offersInOrder)
 	sc.Step(`^the heard chord quality "([^"]+)" is planned (\d+) times$`, w.heardChordQualityPlannedTimes)
@@ -119,7 +133,90 @@ func (w *world) levelOnHeardChordQuality(name, level, quality string) error {
 	w.learnsHearing(name)
 	h := w.hear()
 	h.item, h.level, h.key = domain.HeardChordQualityItem{Quality: quality}, domain.KnowledgeLevel(level), ""
+	h.levels[h.item.ItemKey()] = h.level
 	return nil
+}
+
+func (w *world) fluentOnThreeHeardChordQualities(name, a, b, c string) error {
+	return w.fluentOnHeardChordQualities(name, a, b, c)
+}
+
+func (w *world) fluentOnHeardChordQualities(name string, qualities ...string) error {
+	w.learnsHearing(name)
+	for _, quality := range qualities {
+		w.hear().levels[domain.HeardChordQualityItem{Quality: quality}.ItemKey()] = domain.KnowledgeLevelFluent
+	}
+	return nil
+}
+
+// heardChordQualityPlannedFor plans quality at the level the student is on
+// it, if a step named one.
+func (w *world) heardChordQualityPlannedFor(quality, _ string) error {
+	h := w.hear()
+	h.item, h.key = domain.HeardChordQualityItem{Quality: quality}, ""
+	h.level = h.levels[h.item.ItemKey()]
+	return w.planHeard()
+}
+
+func (w *world) heardChordQualityPlannedTimesFor(quality string, times int, name string) error {
+	h := w.hear()
+	h.optionSets = map[string]bool{}
+	for range times {
+		if err := w.heardChordQualityPlannedFor(quality, name); err != nil {
+			return err
+		}
+		q, err := w.plannedQuestion()
+		if err != nil {
+			return err
+		}
+		h.optionSets[strings.Join(optionValuesOf(q), ",")] = true
+	}
+	return nil
+}
+
+func optionValuesOf(q *domain.PlannedGeneratedChoice) []string {
+	values := make([]string, len(q.Options))
+	for i, o := range q.Options {
+		values[i] = o.Value
+	}
+	return values
+}
+
+func (w *world) offersFourQualitiesWithOne(quality string) error {
+	return w.offersFourQualitiesWith(quality)
+}
+
+func (w *world) offersFourQualitiesWithTwo(quality, lookAlike string) error {
+	return w.offersFourQualitiesWith(quality, lookAlike)
+}
+
+func (w *world) offersFourQualitiesWith(qualities ...string) error {
+	q, err := w.plannedQuestion()
+	if err != nil {
+		return err
+	}
+	got := optionValuesOf(q)
+	ok := len(got) == 4
+	for _, quality := range qualities {
+		ok = ok && slices.Contains(got, quality)
+	}
+	return expectChord(ok, "it offers %v", got)
+}
+
+func (w *world) optionsInQualityOrder() error {
+	q, err := w.plannedQuestion()
+	if err != nil {
+		return err
+	}
+	got := optionValuesOf(q)
+	return expectChord(slices.IsSortedFunc(got, func(a, b string) int {
+		return slices.Index(domain.HeardChordQualities, a) - slices.Index(domain.HeardChordQualities, b)
+	}), "it offers %v", got)
+}
+
+func (w *world) fourOptionsVary() error {
+	sets := w.hear().optionSets
+	return expectChord(len(sets) > 1, "every time it offers %v", sets)
 }
 
 // triadQualities are the chord quality each triad named in a step is.
@@ -128,7 +225,22 @@ var triadQualities = map[string]domain.ChordQuality{
 	"diminished": domain.ChordQualityDiminished, "augmented": domain.ChordQualityAugmented,
 }
 
+// seventhQualities are the chord quality each seventh named in a step is.
+var seventhQualities = map[string]domain.ChordQuality{
+	"minor": domain.ChordQualityMinor7, "major": domain.ChordQualityMajor7,
+}
+
+func (w *world) playbackIsOneSeventh(quality string) error {
+	return w.playbackIsOneChord(seventhQualities[quality])
+}
+
 func (w *world) playbackIsOneTriad(quality string) error {
+	return w.playbackIsOneChord(triadQualities[quality])
+}
+
+// playbackIsOneChord holds when the plan plays one bar, a chord of quality,
+// with no numeral.
+func (w *world) playbackIsOneChord(quality domain.ChordQuality) error {
 	p, err := w.playback()
 	if err != nil {
 		return err
@@ -137,7 +249,7 @@ func (w *world) playbackIsOneTriad(quality string) error {
 		return fmt.Errorf("it plays %+v", p.Bars)
 	}
 	reading := domain.ParseChordSymbol(p.Bars[0].Chord)
-	return expectChord(reading.Parsed != nil && reading.Parsed.Quality == triadQualities[quality], "it plays %s", p.Bars[0].Chord)
+	return expectChord(reading.Parsed != nil && reading.Parsed.Quality == quality, "it plays %s", p.Bars[0].Chord)
 }
 
 func (w *world) askedInNoKey() error {
@@ -416,9 +528,15 @@ func (w *world) levelOnHeardProgression(name, level, progression string) error {
 
 // planHeard plans the heard item a step named, by ear, at the student's
 // level on it, in its key when a step named one.
+// reached reports whether the steps put the student at level or above on
+// every one of keys.
+func (h *hearWorld) reached(keys []string, level domain.KnowledgeLevel) bool {
+	return !slices.ContainsFunc(keys, func(key string) bool { return h.levels[key].Rank() < level.Rank() })
+}
+
 func (w *world) planHeard() error {
 	h := w.hear()
-	planning := domain.DrillPlanning{Pick: rand.IntN, Level: h.level, Voicing: catalogChordBox}
+	planning := domain.DrillPlanning{Pick: rand.IntN, Level: h.level, Voicing: catalogChordBox, Reached: h.reached}
 	if h.key != "" {
 		var err error
 		if planning.Pick, err = keyFirst(h.key); err != nil {
@@ -732,6 +850,23 @@ func (w *world) heardProgressionsTogether(a, b string) error {
 	pair := []string{heard[first].ItemKey, heard[first+1].ItemKey}
 	if !slices.Contains(pair, ka) || !slices.Contains(pair, kb) {
 		return fmt.Errorf("the heard progressions after %s are %v", heard[first].ItemKey, pair)
+	}
+	return nil
+}
+
+// noSessionPlansHeardChordQuality holds when sessions were composed and none
+// of them plans quality.
+func (w *world) noSessionPlansHeardChordQuality(quality string) error {
+	if len(w.guideTonePlans) == 0 {
+		return fmt.Errorf("no session was composed")
+	}
+	key := domain.HeardChordQualityItem{Quality: quality}.ItemKey()
+	for _, plan := range w.guideTonePlans {
+		for _, item := range plan.Items {
+			if item.ItemKey == key {
+				return fmt.Errorf("a session plans %s", key)
+			}
+		}
 	}
 	return nil
 }

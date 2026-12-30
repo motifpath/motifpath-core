@@ -42,7 +42,7 @@ var waysOf = map[PracticeItemKind][]string{
 }
 
 // chordQualities are the qualities a chord heard alone can be asked as.
-var chordQualities = []string{"major", "minor", "dominant7", "diminished", "augmented"}
+var chordQualities = []string{"major", "minor", "dominant7", "minor7", "major7", "diminished", "augmented"}
 
 // WaysOf are the ways a generated question of kind is asked, none for any other kind.
 func WaysOf(kind PracticeItemKind) []string { return waysOf[kind] }
